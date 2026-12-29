@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive,noimageindex">
+<meta name="referrer" content="no-referrer">
+<title>Önizleme</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fffaf2;color:#38292b;font:17px/1.5 ui-rounded,system-ui,sans-serif}
+#status{text-align:center;margin:20vh 20px}
+main{max-width:1160px;margin:auto;padding:40px 20px 72px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.15;margin:0}
+main>p{margin:8px 0 0;color:#66564b}
+section{margin-top:44px}
+h2{font-size:22px;margin:0}
+section>p{margin:2px 0 0;color:#66564b}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:12px}
+figure{margin:0}
+video{display:block;width:100%;height:auto;aspect-ratio:512/448;border-radius:18px;background:#f5ecdf}
+figcaption{margin-top:6px;font-size:15px;color:#66564b}
+@media(max-width:640px){.g{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<p id="status" role="status">Önizlemeyi açmak için JavaScript'i etkinleştirin.</p>
+<script>
+const message = document.getElementById('status');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+addEventListener('hashchange', () => location.reload());
+
+async function show() {
+  const token = location.hash.slice(1);
+  if (!/^[0-9a-f]{32}$/.test(token)) { message.textContent = 'Önizlemeyi açmak için bağlantının tamamını kullanın.'; return; }
+  message.textContent = 'Önizleme yükleniyor…';
+  const key = await crypto.subtle.importKey('raw', Uint8Array.from(token.match(/../g), p => parseInt(p, 16)), 'AES-GCM', false, ['decrypt']);
+  const read = async name => {
+    const response = await fetch(name);
+    if (!response.ok) throw new Error('Dosya alınamadı.');
+    const file = new Uint8Array(await response.arrayBuffer());
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: file.subarray(0, 12), additionalData: new TextEncoder().encode(name) }, key, file.subarray(12));
+  };
+  const page = new DOMParser().parseFromString(new TextDecoder().decode(await read('00.bin')), 'text/html');
+  document.body.replaceChildren(page.querySelector('main'));
+  document.title = document.querySelector('h1').textContent;
+
+  // Video ekrana yaklaşınca indirilir, görünürken oynar.
+  const watch = new IntersectionObserver(entries => entries.forEach(async ({ target: v, isIntersecting }) => {
+    v.seen = isIntersecting;
+    if (isIntersecting && !v.asked) {
+      v.asked = true;
+      try { v.muted = true; v.src = URL.createObjectURL(new Blob([await read(v.dataset.file)], { type: 'video/mp4' })); } catch { v.asked = false; return; }
+    }
+    if (still) { v.controls = true; return; }
+    if (v.seen && v.src) v.play().catch(() => { v.controls = true; }); else v.pause();
+  }), { rootMargin: '200px' });
+  document.querySelectorAll('video').forEach(v => watch.observe(v));
+}
+show().catch(() => { message.textContent = 'Önizleme yüklenemedi. Bağlantıyı kontrol edip sayfayı yenileyin.'; document.body.prepend(message); });
+</script>
+</body>
+</html>
